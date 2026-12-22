@@ -13,6 +13,10 @@ pub fn doctor() -> Result<(), String> {
     crate::doctor::run(std::env::current_dir().map_err(|error| error.to_string())?)
 }
 
+pub fn commit() -> Result<(), String> {
+    crate::commit::run()
+}
+
 pub fn changes() -> Result<(), String> {
     crate::changes::run(std::env::current_dir().map_err(|error| error.to_string())?)
 }

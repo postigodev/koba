@@ -6,6 +6,7 @@ use std::{
 
 use crate::{
     analysis::{self, WorkingTreeAnalysis},
+    commit_message::{CommitMessageGenerator, Heuristic},
     git, git_status,
     output::{self, Status},
 };
@@ -106,7 +107,7 @@ pub fn build_draft(
     let title = analysis
         .primary_plan
         .as_ref()
-        .map(|plan| plan.message.clone())
+        .map(|plan| Heuristic.generate(plan))
         .or_else(|| commits.first().cloned())
         .unwrap_or_else(|| "chore: prepare pull request".to_owned());
     let source_notes = source_notes(branch, base_branch, analysis, commits);
@@ -213,7 +214,7 @@ fn write_section_content(
             }
             if !analysis.commit_plans.is_empty() {
                 for plan in &analysis.commit_plans {
-                    writeln!(body, "- {}", plan.message).unwrap();
+                    writeln!(body, "- {}", Heuristic.generate(plan)).unwrap();
                     for file in &plan.files {
                         writeln!(body, "  - {file}").unwrap();
                     }

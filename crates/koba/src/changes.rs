@@ -2,6 +2,7 @@ use std::{fmt::Write, path::PathBuf};
 
 use crate::{
     analysis::{self, CheckRecommendation, CommitPlan, Risk, WorkingTreeAnalysis},
+    commit_message::{git_commit_command, CommitMessageGenerator, Heuristic},
     git,
     output::{self, Status, StatusRow},
 };
@@ -118,7 +119,8 @@ fn plan_rows(plans: &[CommitPlan]) -> Vec<StatusRow> {
     plans
         .iter()
         .map(|plan| {
-            let mut row = output::row(Status::Plan, &plan.message);
+            let message = Heuristic.generate(plan);
+            let mut row = output::row(Status::Plan, &message);
             for file in &plan.files {
                 row = row.detail(file);
             }
@@ -130,7 +132,7 @@ fn plan_rows(plans: &[CommitPlan]) -> Vec<StatusRow> {
                 row = row.detail(format!("reason: {reason}"));
             }
             row = row.detail(plan.git_add_command());
-            row = row.detail(plan.git_commit_command());
+            row = row.detail(git_commit_command(&message));
             for warning in &plan.warnings {
                 row = row.detail(format!("warning: {warning}"));
             }

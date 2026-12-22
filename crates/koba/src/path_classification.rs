@@ -205,6 +205,20 @@ fn is_analysis_consumer(path: &str) -> bool {
     )
 }
 
+pub fn docs_only(paths: &[String]) -> bool {
+    paths.iter().all(|path| is_docs_file(path))
+}
+
+pub fn tests_only(paths: &[String]) -> bool {
+    paths.iter().all(|path| is_test_file(path))
+}
+
+pub fn includes_product_docs(paths: &[String]) -> bool {
+    paths
+        .iter()
+        .any(|path| normalize(path).contains("docs/product"))
+}
+
 pub fn is_docs_file(path: &str) -> bool {
     let path = normalize(path);
     path.starts_with("docs/")

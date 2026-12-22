@@ -2,6 +2,7 @@ use std::{fmt::Write, path::PathBuf};
 
 use crate::{
     analysis::{self, WorkingTreeAnalysis},
+    commit_message::{git_commit_command, CommitMessageGenerator, Heuristic},
     git,
     output::{self, Status},
 };
@@ -39,7 +40,7 @@ pub fn execute(cwd: PathBuf) -> Result<String, String> {
 
 pub fn suggest(analysis: &WorkingTreeAnalysis) -> Option<CommitSuggestion> {
     analysis.primary_plan.as_ref().map(|plan| CommitSuggestion {
-        message: plan.message.clone(),
+        message: Heuristic.generate(plan),
         note: (analysis.commit_plans.len() > 1).then(|| {
             "Multiple areas changed; consider splitting this into more than one commit.".to_owned()
         }),
@@ -86,7 +87,7 @@ fn render(analysis: &WorkingTreeAnalysis) -> String {
     writeln!(output).unwrap();
     writeln!(output, "Recommended commands").unwrap();
     writeln!(output, "  {}", plan.git_add_command()).unwrap();
-    writeln!(output, "  {}", plan.git_commit_command()).unwrap();
+    writeln!(output, "  {}", git_commit_command(&suggestion.message)).unwrap();
 
     if let Some(note) = &suggestion.note {
         writeln!(output).unwrap();

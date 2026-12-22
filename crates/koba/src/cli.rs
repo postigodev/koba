@@ -28,6 +28,8 @@ enum Command {
     Doctor,
     /// Review the current working tree and suggest commit groups/checks.
     Changes,
+    /// Review, check and commit one approved group at a time.
+    Commit,
     /// Run a named workflow check.
     Run {
         /// Stage to run.
@@ -67,6 +69,7 @@ pub fn run() -> Result<(), String> {
         Command::Scan => commands::scan(),
         Command::Doctor => commands::doctor(),
         Command::Changes => commands::changes(),
+        Command::Commit => commands::commit(),
         Command::Run { stage, dry_run } => commands::run(stage, dry_run),
         Command::Hooks { command } => match command {
             HooksCommand::Install {

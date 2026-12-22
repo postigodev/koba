@@ -1,7 +1,19 @@
 use std::{path::Path, process::Command};
 
 pub fn run_shell(cwd: &Path, command: &str) -> Result<(), String> {
-    let status = shell_command(command)
+    run(cwd, command, false)
+}
+
+pub fn run_noninteractive(cwd: &Path, command: &str) -> Result<(), String> {
+    run(cwd, command, true)
+}
+
+fn run(cwd: &Path, command: &str, noninteractive: bool) -> Result<(), String> {
+    let mut shell = shell_command(command);
+    if noninteractive {
+        shell.stdin(std::process::Stdio::null());
+    }
+    let status = shell
         .current_dir(cwd)
         .status()
         .map_err(|error| format!("failed to execute `{command}`: {error}"))?;

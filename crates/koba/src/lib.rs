@@ -2,6 +2,8 @@ mod analysis;
 mod changes;
 mod cli;
 mod commands;
+mod commit;
+mod commit_message;
 mod config;
 mod doctor;
 mod executor;
