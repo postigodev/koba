@@ -28,7 +28,7 @@ pub struct WorkingTreeAnalysis {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitPlan {
-    pub message: String,
+    pub concept: ChangeConcept,
     pub files: Vec<String>,
     pub confidence: Confidence,
     pub reasons: Vec<String>,
@@ -39,10 +39,6 @@ impl CommitPlan {
     pub fn git_add_command(&self) -> String {
         let paths = self.files.iter().map(String::as_str).collect::<Vec<_>>();
         format!("git add -- {}", quote_paths(&paths))
-    }
-
-    pub fn git_commit_command(&self) -> String {
-        format!("git commit -m {}", quote_shell_arg(&self.message))
     }
 }
 
@@ -143,9 +139,7 @@ fn plan_for_group(concept: ChangeConcept, files: Vec<&WorkingTreeFile>) -> Commi
         .iter()
         .map(|file| file.path.clone())
         .collect::<Vec<_>>();
-    let docs_only = paths
-        .iter()
-        .all(|path| path_classification::is_docs_file(path));
+
     let mut warnings = Vec::new();
 
     if paths
@@ -161,101 +155,37 @@ fn plan_for_group(concept: ChangeConcept, files: Vec<&WorkingTreeFile>) -> Commi
         );
     }
 
-    let (message, reason) = match concept {
-        ChangeConcept::Analysis => (
-            "refactor(analysis): centralize status and path classification",
-            "matched shared analysis/status modules and their consumers",
-        ),
-        ChangeConcept::AgentsDocs => (
-            "docs(agents): update agent documentation",
-            "matched docs/agents.md",
-        ),
+    let reason = match concept {
+        ChangeConcept::Analysis => "matched shared analysis/status modules and their consumers",
+        ChangeConcept::AgentsDocs => "matched docs/agents.md",
         ChangeConcept::Skill => {
             if path_classification::is_agent_skill_enhancement(&paths) {
-                (
-                    "feat(skill): expand skill examples and evals",
-                    "matched Agent Skill content, examples, or evals",
-                )
-            } else if docs_only {
-                (
-                    "docs(skill): update skill documentation",
-                    "matched skills/*/** documentation",
-                )
+                "matched Agent Skill content, examples, or evals"
+            } else if path_classification::docs_only(&paths) {
+                "matched skills/*/** documentation"
             } else {
-                (
-                    "feat(skill): expand skill examples and evals",
-                    "matched skills/*/**",
-                )
+                "matched skills/*/**"
             }
         }
-        ChangeConcept::CommitEngine => (
-            "feat(commit): sharpen path-based scope inference",
-            "matched crates/koba/src/suggest_commit.rs",
-        ),
-        ChangeConcept::Output => (
-            "feat(output): improve terminal rendering",
-            "matched crates/koba/src/output.rs",
-        ),
-        ChangeConcept::Pr => ("feat(pr): update PR draft helper", "matched PR module"),
-        ChangeConcept::Hooks => (
-            "feat(hooks): update hook installation",
-            "matched hooks module",
-        ),
-        ChangeConcept::Github => (
-            "feat(github): update GitHub workflow infrastructure",
-            "matched GitHub module",
-        ),
-        ChangeConcept::RunChecks => (
-            "feat(run): update configured check execution",
-            "matched run checks module",
-        ),
-        ChangeConcept::Init => (
-            "feat(init): update workflow initialization",
-            "matched init module",
-        ),
-        ChangeConcept::Changes => (
-            "feat(changes): review working tree changes",
-            "matched changes module",
-        ),
-        ChangeConcept::Scoop => (
-            "chore(scoop): update Scoop packaging",
-            "matched Scoop packaging paths",
-        ),
-        ChangeConcept::GithubCi => (
-            "ci(github): update GitHub Actions workflow",
-            "matched .github/workflows/**",
-        ),
-        ChangeConcept::GithubTemplate => (
-            "docs(github): update pull request template",
-            "matched .github/pull_request_template.md",
-        ),
-        ChangeConcept::Rust
-            if paths
-                .iter()
-                .all(|path| path_classification::is_test_file(path)) =>
-        {
-            ("test(cli): add coverage", "matched Rust test files")
+        ChangeConcept::CommitEngine => "matched crates/koba/src/suggest_commit.rs",
+        ChangeConcept::Output => "matched crates/koba/src/output.rs",
+        ChangeConcept::Pr => "matched PR module",
+        ChangeConcept::Hooks => "matched hooks module",
+        ChangeConcept::Github => "matched GitHub module",
+        ChangeConcept::RunChecks => "matched run checks module",
+        ChangeConcept::Init => "matched init module",
+        ChangeConcept::Changes => "matched changes module",
+        ChangeConcept::Scoop => "matched Scoop packaging paths",
+        ChangeConcept::GithubCi => "matched .github/workflows/**",
+        ChangeConcept::GithubTemplate => "matched .github/pull_request_template.md",
+        ChangeConcept::Rust if path_classification::tests_only(&paths) => "matched Rust test files",
+        ChangeConcept::Rust => "matched Rust source files",
+        ChangeConcept::Docs if path_classification::includes_product_docs(&paths) => {
+            "matched product documentation files"
         }
-        ChangeConcept::Rust => (
-            "feat: update Rust workflow tooling",
-            "matched Rust source files",
-        ),
-        ChangeConcept::Docs
-            if paths
-                .iter()
-                .any(|path| path_classification::normalize(path).contains("docs/product")) =>
-        {
-            (
-                "docs(product): update product documentation",
-                "matched product documentation files",
-            )
-        }
-        ChangeConcept::Docs => ("docs: update documentation", "matched documentation files"),
-        ChangeConcept::Config => (
-            "chore(config): update configuration",
-            "matched config files",
-        ),
-        ChangeConcept::Other => ("chore: update project files", "matched uncategorized files"),
+        ChangeConcept::Docs => "matched documentation files",
+        ChangeConcept::Config => "matched config files",
+        ChangeConcept::Other => "matched uncategorized files",
     };
 
     let confidence = if warnings.is_empty() {
@@ -269,7 +199,7 @@ fn plan_for_group(concept: ChangeConcept, files: Vec<&WorkingTreeFile>) -> Commi
     };
 
     CommitPlan {
-        message: message.to_owned(),
+        concept,
         files: paths,
         confidence,
         reasons: vec![reason.to_owned()],
@@ -548,8 +478,8 @@ mod tests {
 
         assert_eq!(report.commit_plans.len(), 1);
         assert_eq!(
-            report.primary_plan.unwrap().message,
-            "docs(agents): update agent documentation"
+            report.primary_plan.unwrap().concept,
+            ChangeConcept::AgentsDocs
         );
         assert!(report
             .check_recommendations
@@ -572,20 +502,23 @@ mod tests {
             ],
         );
 
-        let messages = report
-            .commit_plans
-            .iter()
-            .map(|plan| plan.message.as_str())
-            .collect::<Vec<_>>();
-
-        assert!(messages.contains(&"docs(skill): update skill documentation"));
-        assert!(messages.contains(&"feat(commit): sharpen path-based scope inference"));
+        assert_eq!(report.commit_plans.len(), 2);
+        let skill = &report.commit_plans[0];
+        let engine = &report.commit_plans[1];
+        assert_eq!(skill.concept, ChangeConcept::Skill);
+        assert_eq!(
+            skill.files,
+            [
+                "skills/koba/SKILL.md",
+                "skills/koba/references/workflows.md"
+            ]
+        );
+        assert_eq!(engine.concept, ChangeConcept::CommitEngine);
+        assert_eq!(engine.files, ["crates/koba/src/suggest_commit.rs"]);
+        assert_eq!(report.primary_plan.as_ref(), Some(skill));
         assert!(report.risks.iter().any(|risk| {
             risk.status == Status::Warn && risk.message.contains("multiple commit concepts")
         }));
-        assert!(!messages
-            .iter()
-            .all(|message| message.contains("feat(skill)")));
     }
 
     #[test]
@@ -607,8 +540,8 @@ mod tests {
 
         assert_eq!(report.commit_plans.len(), 1);
         assert_eq!(
-            report.primary_plan.unwrap().message,
-            "refactor(analysis): centralize status and path classification"
+            report.primary_plan.unwrap().concept,
+            ChangeConcept::Analysis
         );
         assert!(report
             .risks
@@ -621,14 +554,11 @@ mod tests {
         let report = analyze(Path::new("."), vec![file("crates/koba/src/changes.rs")]);
 
         assert_eq!(report.commit_plans.len(), 1);
-        assert_eq!(
-            report.primary_plan.unwrap().message,
-            "feat(changes): review working tree changes"
-        );
+        assert_eq!(report.primary_plan.unwrap().concept, ChangeConcept::Changes);
     }
 
     #[test]
-    fn generic_skill_docs_use_neutral_documentation_message() {
+    fn generic_skill_docs_form_one_skill_group() {
         let report = analyze(
             Path::new("."),
             vec![
@@ -638,10 +568,7 @@ mod tests {
         );
 
         assert_eq!(report.commit_plans.len(), 1);
-        assert_eq!(
-            report.primary_plan.unwrap().message,
-            "docs(skill): update skill documentation"
-        );
+        assert_eq!(report.primary_plan.unwrap().concept, ChangeConcept::Skill);
     }
 
     #[test]
@@ -662,10 +589,7 @@ mod tests {
         );
 
         assert_eq!(report.commit_plans.len(), 1);
-        assert_eq!(
-            report.primary_plan.unwrap().message,
-            "feat(skill): expand skill examples and evals"
-        );
+        assert_eq!(report.primary_plan.unwrap().concept, ChangeConcept::Skill);
         assert!(report
             .check_recommendations
             .iter()
@@ -683,10 +607,7 @@ mod tests {
             vec![file("packaging/scoop/bucket/koba.json")],
         );
 
-        assert_eq!(
-            report.primary_plan.unwrap().message,
-            "chore(scoop): update Scoop packaging"
-        );
+        assert_eq!(report.primary_plan.unwrap().concept, ChangeConcept::Scoop);
         assert!(report
             .check_recommendations
             .iter()
@@ -699,8 +620,8 @@ mod tests {
         let report = analyze(Path::new("."), vec![file(".github/workflows/ci.yml")]);
 
         assert_eq!(
-            report.primary_plan.unwrap().message,
-            "ci(github): update GitHub Actions workflow"
+            report.primary_plan.unwrap().concept,
+            ChangeConcept::GithubCi
         );
         assert!(report
             .check_recommendations
@@ -797,10 +718,7 @@ mod tests {
         );
 
         assert_eq!(report.commit_plans.len(), 1);
-        assert_eq!(
-            report.primary_plan.unwrap().message,
-            "feat(changes): review working tree changes"
-        );
+        assert_eq!(report.primary_plan.unwrap().concept, ChangeConcept::Changes);
     }
 
     struct TempTree {
