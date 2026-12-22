@@ -1,7 +1,8 @@
 use std::{
     fs,
+    io::Write,
     path::PathBuf,
-    process::Command,
+    process::{Command, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -48,7 +49,7 @@ impl Repo {
         fs::write(file, contents).unwrap();
     }
 
-    fn run(&self, program: &str, args: &[&str]) -> String {
+    fn command(&self, program: &str) -> Command {
         let mut cmd = Command::new(program);
         for (key, _) in std::env::vars_os() {
             if key
@@ -59,16 +60,42 @@ impl Repo {
                 cmd.env_remove(key);
             }
         }
-        let output = cmd
-            .current_dir(&self.0)
+        cmd.current_dir(&self.0)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", self.0.join(".git/empty-global"))
             .env("GIT_ATTR_NOSYSTEM", "1")
             .env("HOME", &self.0)
-            .env("XDG_CONFIG_HOME", &self.0)
-            .args(args)
-            .output()
+            .env("XDG_CONFIG_HOME", &self.0);
+        cmd
+    }
+
+    pub fn review(&self, input: &str, success: bool) -> String {
+        let mut child = self
+            .command(env!("CARGO_BIN_EXE_koba"))
+            .arg("commit")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.success(), success, "{text}");
+        text
+    }
+
+    fn run(&self, program: &str, args: &[&str]) -> String {
+        let output = self.command(program).args(args).output().unwrap();
         assert!(
             output.status.success(),
             "{program} {args:?}: {}",
